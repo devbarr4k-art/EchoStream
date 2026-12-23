@@ -33,7 +33,7 @@ const ROBOS = [
 const abas = document.querySelector('.abas');
 function abrir(i, foco) {
   const [, titulo, texto, itens, cena] = ROBOS[i], d = el('div'), ul = el('ul'); ul.append(...itens.map((x) => el('li', x)));
-  const a = document.querySelector('#ini .bq').cloneNode(true); a.lastChild.textContent = 'Usar no painel';
+  const a = el('a', 'Usar no painel', 'bq p'); a.href = '/painel'; vestir(a);
   d.append(el('h3', titulo), el('p', texto, 'it'), ul, a); $('pr').replaceChildren(d, cena()); $('pr').setAttribute('aria-labelledby', 'aba' + i);
   [...abas.children].forEach((b, k) => { b.setAttribute('aria-selected', k === i); b.tabIndex = k === i ? 0 : -1; });
   if (foco) { const b = abas.children[i]; b.focus({ preventScroll: true }); abas.scrollTo({ left: b.offsetLeft - 20, behavior: calmo ? 'auto' : 'smooth' }); }
