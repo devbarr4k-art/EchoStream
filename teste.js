@@ -9,7 +9,6 @@ import { Acesso } from './src/acesso.js';
 import { Pedidos } from './src/pedidos.js';
 import { Contas } from './src/contas.js';
 import { Plataforma } from './src/conector.js';
-import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 const P = Number(process.env.PORTA_TESTE || 4899);
@@ -213,4 +212,103 @@ test('plataforma caindo conta quedas e nao trava', async () => {
   m.ajustar({ alvo: 50, segundos: 1, msgs: 5, filtro: 0 }); await ate(() => m.ativos.size === 50);
   filho.kill(); await ate(() => m.quedas >= 50 && m.erro); m.parar();
   assert.equal(m.estado().ligado, false);
+});
+
+// --- vendas
+import { Casas } from './src/casas.js'; import { Clientes } from './src/clientes.js'; import { PLANOS, TESTE } from './public/planos.js';
+import { InfinitePay } from './src/infinitepay.js'; import { Correio } from './src/correio.js';
+import { DIA, somaMeses, situacao, limitesDe, cotarCancelamento, subida, anual, proxima } from './src/assinatura.js';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+const pastaNova = () => mkdtempSync(join(tmpdir(), 'es-'));
+
+test('cofre: cifra no disco, recusa chave trocada e arquivo estragado', async () => {
+  const { lerArquivo, gravarArquivo } = await import('./src/cofre.js'), d = pastaNova(), a = join(d, 'x.json'), antes = process.env.CHAVE_DADOS;
+  try {
+    delete process.env.CHAVE_DADOS; gravarArquivo(a, { s: 'segredo' }); assert.match(readFileSync(a, 'utf8'), /segredo/);
+    process.env.CHAVE_DADOS = 'k'.repeat(32); assert.deepEqual(lerArquivo(a), { s: 'segredo' }); gravarArquivo(a, { s: 'segredo' }); assert.doesNotMatch(readFileSync(a, 'utf8'), /segredo/); assert.deepEqual(lerArquivo(a), { s: 'segredo' });
+    process.env.CHAVE_DADOS = 'z'.repeat(32); assert.throws(() => lerArquivo(a), /Não consegui ler/); writeFileSync(a, '{quebrado'); assert.throws(() => lerArquivo(a)); assert.equal(lerArquivo(join(d, 'nada.json')), null);
+  } finally { if (antes) process.env.CHAVE_DADOS = antes; else delete process.env.CHAVE_DADOS; }
+});
+test('rede: cliente so alcanca endereco publico', async () => {
+  const { publico, pedir } = await import('./src/rede.js');
+  for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.0.9', '169.254.169.254', '172.20.0.1', '100.64.0.1', '0.0.0.0', '::1', 'fe80::1', 'fd00::1', '::ffff:127.0.0.1', '2002:7f00:1::']) assert.equal(publico(ip), false, ip);
+  for (const ip of ['8.8.8.8', '1.1.1.1', '2606:4700::1111']) assert.equal(publico(ip), true, ip);
+  for (const h of [`http://127.0.0.1:${P}`, `http://localhost:${P}`, `http://[::1]:${P}`, `http://2130706433:${P}`]) await assert.rejects(pedir(h + '/api/sim/status', { fechado: true }), undefined, h);
+});
+test('casas: clientes separados, limites do plano, canais, contas emprestadas e API', async () => {
+  const plano = { robos: 40, chat: 10, canais: 2, acoes: 50 }, vale = new Set(['aaaaaaaa', 'bbbbbbbb']), clientes = { limites: (id) => (vale.has(id) ? plano : null), por: (id) => vale.has(id) && { id } }, pasta = pastaNova();
+  const cs = new Casas({ pasta, clientes, exemplo: { url: cfg.url, chave: cfg.chave } }), a = cs.de('aaaaaaaa'), b = cs.de('bbbbbbbb'), a1 = a.canal(1), b1 = b.canal(1);
+  try {
+    // rede interna e proibida para cliente; a chave da live de exemplo nunca fica com ele
+    await assert.rejects(cs.ligar(a, a1, { url: cfg.url, canal: 'teste', chave: cfg.chave, fechado: false, interno: true })); await assert.rejects(cs.ligar(a, a1, { url: 'https://127.0.0.1', canal: 'x', chave: 'x' }));
+    await cs.ligar(a, a1, { exemplo: true }); await cs.ligar(b, b1, { exemplo: true }); assert.doesNotMatch(JSON.stringify(a1.estado()), new RegExp(cfg.chave));
+    await a1.criar({ tipo: 'views', qtd: 30, entrega: 1, minutos: 5 }); await ate(() => a1.m.ativos.size === 30); assert.equal(b1.m.ativos.size, 0); await ate(() => a1.m.viewsSite >= 30); assert.ok(b1.m.viewsSite < 5);
+    const n = a.novoCanal('Segundo'), a2 = a.canal(n); assert.throws(() => a.novoCanal('Terceiro'), /até 2 canais/); assert.equal(a.limites(n).robos, 10);
+    await cs.ligar(a, a2, { exemplo: true }); await assert.rejects(async () => a2.criar({ tipo: 'views', qtd: 11, entrega: 1, minutos: 5 })); await assert.rejects(async () => a2.criar({ tipo: 'chat', qtd: 11, entrega: 1, minutos: 5 }));
+    await a1.criar({ tipo: 'seguidores', qtd: 40, entrega: 1 }); await assert.rejects(async () => a2.criar({ tipo: 'seguidores', qtd: 40, entrega: 1 })); assert.equal(b.limites(1).acoes, 50);
+    // conta da equipe emprestada na plataforma pronta, sem e-mail, e uma por vez
+    const eq = cs.equipe.canal(1); await cs.ligar(cs.equipe, eq, cfg); await eq.m.conta({ nome: 'minhaconta', email: 'eu@equipe.test', senha: 'senha12345' }, true); eq.desligar();
+    cs.porPronta({ nome: 'Nossa', url: cfg.url, chave: cfg.chave }); b1.desligar(); await cs.ligar(b, b1, { pronta: cs.prontas[0].id, canal: 'canaldobruno' });
+    const vb = b1.estado(); assert.ok(vb.contas.some((c) => c.nome === 'minhaconta' && c.emprestada)); assert.doesNotMatch(JSON.stringify(vb), /eu@equipe|senha12345/); assert.equal(cs.emprestimo.pegar(cfg.url, 9).length, 0);
+    b1.desligar(); assert.equal(cs.emprestimo.pegar(cfg.url, 9).length, 1);
+    const k = a.novaApi(); assert.equal(cs.porApi(k), a); assert.equal(cs.porApi(k.replace('aaaaaaaa', 'bbbbbbbb')), null); assert.equal(cs.porApi('es_equipe_' + '0'.repeat(48)), null); a.novaApi(); assert.equal(cs.porApi(k), null);
+    vale.delete('aaaaaaaa'); cs.vigiar(); assert.equal(a1.m.p, null); // assinatura acabou: para na hora
+  } finally { cs.parar(); }
+});
+test('assinatura: datas, tolerancia, subida, anual, cancelamento e devolucao', () => {
+  const d = (s) => Date.parse(s + 'T12:00:00Z'); assert.equal(somaMeses(d('2027-01-31'), 1), d('2027-02-28')); assert.equal(somaMeses(d('2028-01-31'), 1), d('2028-02-29')); assert.equal(somaMeses(d('2026-12-31'), 2), d('2027-02-28'));
+  const t = d('2027-03-01'), c = { plano: 'ensaio', periodo: 'mensal', cobrancas: [], cancelamentos: [], testeAte: t + 3 * DIA };
+  assert.equal(limitesDe(c, t), TESTE); assert.equal(limitesDe(c, t + 4 * DIA), null);
+  const x = { status: 'paga', tipo: 'mensalidade', meses: 1, valor: PLANOS.ensaio.mensal, de: t, ate: somaMeses(t, 1), pagaEm: t, criadaEm: t }; c.cobrancas = [x]; c.pagoAte = x.ate;
+  assert.equal(situacao(c, t + DIA).tipo, 'ativa'); assert.equal(situacao(c, x.ate - 2 * DIA).tipo, 'vencendo'); assert.equal(situacao(c, x.ate + DIA).tipo, 'atrasada'); assert.equal(situacao(c, x.ate + 4 * DIA).tipo, 'bloqueada');
+  const s = subida(c, 'cheia', t).valor; assert.ok(s > 4500 && s <= PLANOS.cheia.mensal - PLANOS.ensaio.mensal + 200, String(s));
+  const q = anual(c, 'ensaio', t); assert.equal(q.valor, PLANOS.ensaio.mensal * 10 - PLANOS.ensaio.mensal);
+  assert.deepEqual([cotarCancelamento(c, t + 3 * DIA).tipo, cotarCancelamento(c, t + 3 * DIA).devolver], ['arrependimento', x.valor]); assert.equal(cotarCancelamento(c, t + 15 * DIA).devolver, 0);
+  const y = { status: 'paga', tipo: 'anual', meses: 12, valor: PLANOS.ensaio.mensal * 10, de: t, ate: somaMeses(t, 12), pagaEm: t, criadaEm: t }, z = { ...c, periodo: 'anual', cobrancas: [y], pagoAte: y.ate };
+  assert.equal(cotarCancelamento(z, t + 65 * DIA).devolver, PLANOS.ensaio.mensal * 7); assert.equal(cotarCancelamento(z, t + 330 * DIA).devolver, 0);
+});
+test('clientes: cadastro, pagamento conferido, repetido, cupom, indicacao e cancelar', async () => {
+  let resp = { success: true, paid: true, amount: 0 }, pedidos = []; const buscar = async (u, o) => { const b = JSON.parse(o.body); pedidos.push([u, b]); return { ok: true, status: 200, json: async () => (u.endsWith('/links') ? { url: 'https://pagar.test/' + b.order_nsu } : resp) }; };
+  const cartas = [], correio = new Correio({ env: { RESEND_API_KEY: 'x', EMAIL_FROM: 'EchoStream <a@b.test>' }, buscar: async (u, o) => { cartas.push(JSON.parse(o.body)); return { ok: true }; } });
+  const pasta = pastaNova(), cl = new Clientes({ pasta, pagar: new InfinitePay({ env: { INFINITEPAY_HANDLE: '$teste' }, buscar }), correio, base: 'https://x.test' }), novo = (email, y) => cl.criar({ nome: 'Ana', email, senha: 'senha-boa-1', aceito: true, ...y });
+  await assert.rejects(novo('ruim'), /e-mail/); await assert.rejects(novo('a@b.co', { senha: '123' }), /8 caracteres/); await assert.rejects(novo('a@b.co', { aceito: false }), /termos/);
+  const a = await novo('Ana@b.co', { plano: 'cheia' }); assert.equal(cl.limites(a.id), null); await assert.rejects(novo('ana@b.co'), /Já existe/);
+  const tk = /confirmar=([a-f0-9]+)/.exec(cartas[0].text)[1]; cl.confirmar(tk); assert.throws(() => cl.confirmar(tk), /venceu/); assert.equal(cl.limites(a.id).robos, TESTE.robos);
+  assert.equal(await cl.entrar('ana@b.co', 'errada123'), null); assert.equal(await cl.entrar(' ANA@b.co ', 'senha-boa-1'), a); assert.doesNotMatch(readFileSync(join(pasta, 'clientes.json'), 'utf8'), /senha-boa-1/);
+  // pagar: valor vem do servidor, aviso falso ou de menos nao libera, repetido nao soma
+  await assert.rejects(cl.assinatura(a, { fazer: 'pagar', valor: 100 }), /valor agora/); const v = proxima(a).valor; assert.equal(v, PLANOS.cheia.mensal);
+  const { url } = await cl.assinatura(a, { fazer: 'pagar', valor: v }), nsu = url.split('/').pop(), av = { nsu, transacao: 't1', slug: 's1' }; assert.equal(pedidos[0][1].items[0].price, v); assert.equal(pedidos[0][1].handle, 'teste');
+  resp = { success: true, paid: false, amount: v }; assert.equal(await cl.confirmarPagamento(av), false); resp = { success: true, paid: true, amount: v - 1 }; assert.equal(await cl.confirmarPagamento(av), false); assert.equal(await cl.confirmarPagamento({ ...av, nsu: 'outro' }), false); assert.equal(a.pagoAte, null);
+  resp = { success: true, paid: true, amount: v }; assert.equal(await cl.confirmarPagamento(av, 'outrapessoa'), false); assert.deepEqual(await Promise.all([cl.confirmarPagamento(av), cl.confirmarPagamento(av)]), [true, true]);
+  const fim = a.pagoAte; assert.ok(fim > Date.now() + 30 * DIA); assert.equal(await cl.confirmarPagamento(av), true); assert.equal(a.pagoAte, fim); assert.equal(cl.limites(a.id).robos, PLANOS.cheia.robos);
+  // indicado paga menos; quem indicou ganha depois do prazo
+  const b = await novo('bia@b.co', { indicacao: a.codigo }); cl.confirmar(/confirmar=([a-f0-9]+)/.exec(cartas.at(-1).text)[1]); const vb = proxima(b).valor; assert.equal(vb, Math.round(PLANOS.ensaio.mensal * .9));
+  const ub = (await cl.assinatura(b, { fazer: 'pagar', valor: vb })).url.split('/').pop(); resp.amount = vb; assert.equal(await cl.confirmarPagamento({ nsu: ub, transacao: 't1', slug: 's' }), false); assert.equal(await cl.confirmarPagamento({ nsu: ub, transacao: 't2', slug: 's' }), true); assert.equal(proxima(b).pct, 0);
+  await cl.girar(Date.now() + 2 * DIA); assert.equal(a.pagoAte, fim); await cl.girar(Date.now() + 10 * DIA); assert.ok(a.pagoAte > fim); const g = a.pagoAte; await cl.girar(Date.now() + 11 * DIA); assert.equal(a.pagoAte, g);
+  // cupom e cancelamento com devolucao
+  cl.porCupom({ codigo: 'live50', pct: 50, meses: 1 }); await cl.assinatura(b, { fazer: 'cupom', codigo: 'LIVE50' }); assert.equal(proxima(b).valor, Math.round(PLANOS.ensaio.mensal / 2)); await assert.rejects(cl.assinatura(b, { fazer: 'cupom', codigo: 'live50' }), /já usou/);
+  await assert.rejects(cl.assinatura(a, { fazer: 'cancelar', devolver: 0 }), /devolver agora/); const k = await cl.assinatura(a, { fazer: 'cancelar', devolver: v }); assert.match(k.protocolo, /^ES/); assert.equal(cl.limites(a.id), null); assert.equal(cl.equipe().devolver[0].valor, v); cl.devolvido(k); assert.equal(cl.equipe().devolver.length, 0);
+  assert.equal(cl.rede('google', '9', 'x@y.co', {}), null); assert.ok(cl.rede('google', '9', 'x@y.co', { aceito: true })); assert.equal(new Clientes({ pasta, correio }).lista.length, 3);
+});
+test('vendas: cadastro na web, painel do cliente, bloqueios e equipe', async () => {
+  const pt = P + 7, base = `http://127.0.0.1:${pt}`, env = { ...process.env, PORTA: String(pt), PORTA_EXEMPLO: String(P + 8), PASTA_DADOS: pastaNova(), VENDAS: '1', SENHA_PAINEL: 'senha-de-teste-123', INFINITEPAY_HANDLE: '', RESEND_API_KEY: '' };
+  const falta = fork('./src/servidor.js', { env: { ...env, CHAVE_DADOS: 'curta' }, silent: true }); assert.equal(await new Promise((r) => falta.on('exit', r)), 1);
+  const s = fork('./src/servidor.js', { env: { ...env, CHAVE_DADOS: 'k'.repeat(40), EMPRESA_NOME: 'Teste', EMPRESA_DOC: '00.000.000/0001-00', EMPRESA_EMAIL: 'a@b.test' }, silent: true }); let err = ''; s.stderr.on('data', (x) => { err += x; });
+  try {
+    await new Promise((r) => s.stdout.on('data', (x) => String(x).includes('Simulador') && r()));
+    const post = (u, b, h) => fetch(base + u, { method: 'POST', headers: { 'content-type': 'application/json', ...h }, body: JSON.stringify(b) }), get = (u, h) => fetch(base + u, { headers: h });
+    const cria = async (e) => { const r = await post('/cadastro', { nome: 'Ana', email: e, senha: 'senha-boa-1', aceito: true }); assert.equal(r.status, 200, await r.clone().text()); return { cookie: r.headers.get('set-cookie').split(';')[0] }; };
+    const a = await cria('ana@b.co'), b = await cria('bia@b.co'), eq = { cookie: (await post('/entrar', { senha: 'senha-de-teste-123' })).headers.get('set-cookie').split(';')[0] };
+    const ea = await (await get('/estado', a)).json(); assert.equal(ea.assinatura.situacao.tipo, 'teste'); assert.equal(ea.plano.robos, TESTE.robos); assert.deepEqual(ea.pessoas, []);
+    for (const u of ['/pessoa/liberar', '/pronta/criar', '/equipe/clientes', '/equipe/dias', '/equipe/cupom']) assert.equal((await post(u, { tipo: 'twitch', valor: 'x' }, a)).status, 404, u);
+    assert.equal((await post('/ligar', { url: 'http://127.0.0.1:' + (P + 8), canal: 'teste', chave: 'x' }, a)).status, 400); assert.equal((await post('/ligar', { exemplo: true }, a)).status, 200); assert.equal((await post('/pedido/criar', { tipo: 'views', qtd: 51, entrega: 1, minutos: 5 }, a)).status, 400);
+    const { extra: chave } = await (await post('/api/nova', {}, a)).json(), h = { authorization: 'Bearer ' + chave }; assert.equal((await post('/api/v1/pedidos', { tipo: 'views', qtd: 20, entrega: 1, minutos: 5 }, h)).status, 201); assert.equal((await get('/api/v1/estado', { authorization: 'Bearer x' })).status, 401);
+    await espera(2500); assert.ok((await (await get('/api/v1/estado', h)).json()).ativos >= 19 || (await (await get('/estado', a)).json()).pedidos.length === 1); assert.equal((await (await get('/estado', b)).json()).pedidos.length, 0);
+    const { extra: deck } = await (await post('/deck', {}, a)).json(); assert.match(deck, /^[a-z0-9]+\.1\.[a-f0-9]{48}$/); assert.equal((await get(`/botao/${deck}/viewbot?qtd=5`)).status, 200);
+    assert.match(await (await get('/relatorio.csv', a)).text(), /;/); assert.equal((await post('/assinatura', { fazer: 'pagar', valor: 3900 }, a)).status, 503); assert.equal((await post('/pagamento/aviso', { order_nsu: 'x', transaction_nsu: 'y', invoice_slug: 'z' })).status, 400);
+    const l = await (await post('/equipe/clientes', {}, eq)).json(); assert.equal(l.extra.clientes.length, 2); assert.equal((await post('/equipe/dias', { id: l.extra.clientes[0].id, dias: 30 }, eq)).status, 200);
+    assert.equal((await post('/assinatura', { fazer: 'cancelar', devolver: 0 }, a)).status, 200); assert.equal((await post('/entrar', { email: 'ana@b.co', senha: 'senha-boa-1' })).status, 200); assert.equal((await post('/entrar', { email: 'ana@b.co', senha: 'errada-1' })).status, 422);
+    for (const u of ['/ferramentas', '/integrar', '/termos', '/tela', '/INTEGRAR.md', '/planos.js']) assert.equal((await get(u)).status, 200, u); assert.equal((await (await get('/entrada')).json()).vendas, true);
+    const disco = readFileSync(join(env.PASTA_DADOS, 'clientes.json'), 'utf8'); assert.match(disco, /^v1:/);
+  } catch (e) { e.message += '\n' + err; throw e; } finally { s.kill(); }
 });

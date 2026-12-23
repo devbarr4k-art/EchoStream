@@ -3,7 +3,7 @@ const entre = (a, b) => a + Math.random() * (b - a);
 
 // Decide quem fala, o que fala e quando. Nao conhece rede nem plataforma.
 export class Conversa {
-  constructor(ia) { this.ia = ia; this.personas = new Map(); this.fila = []; this.credito = 0; this.recentes = []; this.historico = []; this.deIA = []; this.tema = ''; this.usarIA = false; this.lista = []; this.clima = 'variado'; this.agito = false; this.contexto = {}; this.agora = ''; this.verTela = null; }
+  constructor(ia) { this.ia = ia; this.personas = new Map(); this.fila = []; this.credito = 0; this.recentes = []; this.historico = []; this.deIA = []; this.tema = ''; this.usarIA = false; this.lista = []; this.clima = 'variado'; this.agito = false; this.contexto = {}; this.agora = ''; this.verTela = null; this.memoria = ''; this.idioma = ''; this.usadas = new Set(); }
   persona(nome) { let p = this.personas.get(nome); if (!p) this.personas.set(nome, p = { ...novaPersona(), ultima: 0 }); return p; }
 
   // Prefere quem fala mais e quem nao acabou de falar.
@@ -33,14 +33,17 @@ export class Conversa {
     return saida;
   }
   puxar(nomes, filtro, porSegundo) {
-    if (Math.random() * 100 < filtro) return { nome: this.sortear(nomes), texto: proibida(), tipo: 'filtro' };
+    if (!this.lista.length && Math.random() * 100 < filtro) return { nome: this.sortear(nomes), texto: proibida(), tipo: 'filtro' };
     if (this.agito) { const quem = this.sortear(nomes); return { nome: quem, texto: this.inedita(Math.random() < .7 ? EVENTOS.jogada : EVENTOS.engracado, this.persona(quem)), tipo: 'normal' }; }
     if (this.usarIA) {
       const i = this.deIA.findIndex((f) => nomes.includes(f.nome));
       if (i >= 0) return { ...this.deIA.splice(i, 1)[0], tipo: 'normal' };
     }
     const nome = this.sortear(nomes), p = this.persona(nome);
-    if (this.lista.length) { let t; for (let i = 0; i < 6; i++) { t = this.trocar(um(this.lista)); if (!this.recentes.includes(t)) break; } return { nome, texto: t, tipo: 'normal' }; }
+    if (this.lista.length) { // so repete uma frase depois de usar todas
+      let novas = this.lista.filter((x) => !this.usadas.has(x)); if (!novas.length) { this.usadas.clear(); novas = this.lista; }
+      const t = um(novas); this.usadas.add(t); return { nome, texto: this.trocar(t), tipo: 'normal' };
+    }
     if (Math.random() < .3 && nomes.length > 3) {
       const [abre, respostas] = um(PAPOS); let atraso = 0;
       const usadas = [...respostas].sort(() => Math.random() - .5).slice(0, 1 + Math.floor(Math.random() * 3));
@@ -85,7 +88,7 @@ export class Conversa {
     for (let i = 0; i < 40 && elenco.size < 12; i++) elenco.add(this.sortear(nomes));
     this.ia.ocupada = true; // reserva a vez enquanto a imagem chega
     const imagem = this.verTela ? await this.verTela().catch(() => null) : null;
-    const falas = await this.ia.gerar({ agora: this.agora, imagem, tema: this.tema, clima: this.clima, historico: this.historico, pessoa, elenco: [...elenco].map((nome) => ({ nome, ...this.persona(nome) })) });
+    const falas = await this.ia.gerar({ agora: this.agora, imagem, tema: this.tema, memoria: this.memoria, idioma: this.idioma, clima: this.clima, historico: this.historico, pessoa, elenco: [...elenco].map((nome) => ({ nome, ...this.persona(nome) })) });
     if (!this.usarIA) return;
     if (pessoa) {
       if (!falas.length) return; let atraso = 0;

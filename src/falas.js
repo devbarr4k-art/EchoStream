@@ -6,9 +6,11 @@ const B = ['gamer','zin','_br','plays','xd','ttv','fps','011','lol','_oficial','
 const CORES = ['#ff7a59','#4cc9f0','#f9c74f','#90be6d','#f28482','#9bb1ff','#43c59e','#ffafcc'];
 
 let n = 0;
-export const novoRobo = () => {
+// Sorteia pelo peso: [['BR', 60], ['PT', 40]] ou { web: 50, ios: 20 }.
+const pesado = (l) => { l = Array.isArray(l) ? l : Object.entries(l || {}); let x = Math.random() * l.reduce((s, [, p]) => s + p, 0); for (const [k, p] of l) if ((x -= p) < 0) return k; };
+export const novoRobo = (perfil) => {
   n++; const s = Math.random();
-  return { id: `robo_${Date.now().toString(36)}_${n}`, nome: `${um(A)}${um(B)}${n}`, cor: um(CORES), cargo: s < .02 ? 'mod' : s < .2 ? 'inscrito' : 'viewer' };
+  return { id: `robo_${Date.now().toString(36)}_${n}`, nome: `${um(A)}${um(B)}${n}`, cor: um(CORES), cargo: s < .02 ? 'mod' : s < .2 ? 'inscrito' : 'viewer', ...(perfil && { pais: pesado(perfil.paises), aparelho: pesado(perfil.aparelhos), origem: pesado(perfil.origens), naLista: Math.random() * 100 < perfil.naLista }) };
 };
 
 // Cada robo mantem o mesmo jeito do comeco ao fim. Poucos falam muito, a maioria quase nada.

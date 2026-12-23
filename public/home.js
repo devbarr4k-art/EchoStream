@@ -1,4 +1,5 @@
 // Home da EchoStream: chats de demonstracao, abas dos robos e plateia.
+import { COMPARAR, ORDEM, PLANOS, preco, reais } from './planos.js';
 const $ = (i) => document.getElementById(i), calmo = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const el = (t, x, c) => { const e = document.createElement(t); if (x != null) e.textContent = x; if (c) e.className = c; return e; };
 const FALAS = [['bia_plays', 'cheguei agora, o que rolou?'], ['teteu011', '@bia_plays perdeu a melhor parte kkkk'], ['nandazera', 'boa noite chat'], ['caio_cs', 'tá travando pra mais alguém?'], ['duda.tv', 'aqui tá liso'], ['rafadograu', 'CLIPA CLIPA'], ['larilol', 'primeira vez aqui, já segui'], ['gui777', 'que horas ele costuma abrir live?'], ['mari_fps', 'quase sempre umas 20h'], ['zecaplays', 'que música é essa?'], ['ju.ferraz', 'essa foi por pouco'], ['tonho_ttv', 'kkkkkkk eu não acredito'], ['luamaria', 'joga a próxima com a gente'], ['pedrocs', 'gg']];
@@ -43,3 +44,19 @@ abas.onkeydown = (e) => { const p = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if 
 abrir(0);
 const regua = () => { $('rv').textContent = $('rg').value; lugares($('lg'), 48, Math.ceil($('rg').value / 440 * 48)); }; $('rg').oninput = regua; regua();
 const topo = () => $('topo').classList.toggle('on', scrollY > 12); addEventListener('scroll', topo, { passive: true }); topo();
+
+// precos
+function precos(per) {
+  document.querySelectorAll('[data-per]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.per === per));
+  $('pls').replaceChildren(...ORDEM.map((id) => {
+    const p = PLANOS[id], a = el('article', null, 'kit' + (id === 'cheia' ? ' d' : '')), g = el('p', reais(per === 'anual' ? Math.round(preco(id, 'anual') / 12) : p.mensal), 'num gr'), dl = el('dl'), n = (v) => v.toLocaleString('pt-BR');
+    for (const [k, v] of [['Robôs ao mesmo tempo', n(p.robos)], ['No chat', n(p.chat)], ['Canais', p.canais], ['Seguidores, clipes e votos', n(p.acoes) + ' por dia']]) { const d = el('div'); d.append(el('dt', k), el('dd', v)); dl.append(d); }
+    const l = el('a', 'Começar no ' + p.nome, 'bq m'); l.href = `/painel?plano=${id}&periodo=${per}`; vestir(l);
+    a.append(el('h3', p.nome), el('p', p.para + '.', 's'), g, el('p', per === 'anual' ? `por mês, ${reais(preco(id, 'anual'))} no ano` : 'por mês', 's'), dl, l); return a;
+  }));
+}
+document.querySelectorAll('[data-per]').forEach((b) => { b.onclick = () => precos(b.dataset.per); }); precos('mensal');
+{ const tr = (...c) => { const t = el('tr'); t.append(...c); return t; }, cel = (v, s) => { const t = el('td'); t.append(el('b', v), el('small', s)); return t; };
+  $('tc').append(tr(el('th', 'Plano'), el('th', 'EchoStream'), el('th', 'viewbot.tv'), el('th', 'stream-promotion')), ...COMPARAR.map(({ plano: id, outros }) => tr(el('td', PLANOS[id].nome), cel(reais(PLANOS[id].mensal), `${PLANOS[id].robos.toLocaleString('pt-BR')} robôs, ${PLANOS[id].chat} no chat`), ...outros.map(([d, v]) => cel(reais(v), d.split(', ')[1]))))); }
+const fechado = () => { $('abre').hidden = false; $('nota').textContent = '3 dias grátis, sem cartão. As vendas abrem em breve.'; };
+fetch('/entrada').then((r) => r.json()).then((e) => { if (!e.vendas) fechado(); if (e.suporte) { $('sup').hidden = false; $('sup').firstElementChild.href = e.suporte; } }).catch(fechado);

@@ -9,7 +9,7 @@ const PASSO = 100, PERDIDA = 10000;
 const limitar = (v, a, b) => { v = Number(v); if (!Number.isFinite(v)) throw new Error('Preencha os campos com números.'); return Math.min(b, Math.max(a, v)); };
 
 export class Motor {
-  constructor(ia = new IA(), contas = new Contas()) { this.ia = ia; this.contas = contas; this.zerar(); this.relogio = null; }
+  constructor(ia = new IA(), contas = new Contas()) { this.teto = () => MAX; this.perfil = null; this.ia = ia; this.contas = contas; this.zerar(); this.relogio = null; }
 
   zerar() {
     this.p = null; this.canal = ''; this.base = 0; this.viewsSite = null;
@@ -32,11 +32,11 @@ export class Motor {
     if (this.p) throw new Error('Já está conectado. Desconecte primeiro.');
     const canal = String(cfg.canal || '').trim();
     if (!canal) throw new Error('Informe o canal.');
-    let p; try { p = new Plataforma({ url: cfg.url, chave: String(cfg.chave || ''), canal }); }
+    let p; try { p = new Plataforma({ url: cfg.url, chave: String(cfg.chave || ''), canal, fechado: !!cfg.fechado }); }
     catch (e) { throw new Error(e.code === 'ERR_INVALID_URL' ? 'Endereço inválido.' : e.message); }
     const s = await p.status();
     if (this.p) throw new Error('Já está conectado. Desconecte primeiro.');
-    this.zerar();
+    this.zerar(); this.rodizio = 0; this.troca = 0;
     this.aoVivo = typeof s.aoVivo === 'boolean' ? s.aoVivo : null;
     this.p = p; this.canal = canal; this.base = this.viewsSite = s.views;
     this.ultimo = Date.now();
@@ -77,7 +77,7 @@ export class Motor {
     this.livres = this.livres.filter((x) => x.conta !== email);
     const r = s && (this.ativos.get(s.id) || this.abrindo.get(s.id)); if (r) { this.sair(r); this.alvo = Math.max(0, this.alvo - 1); }
   }
-  maximo() { return this.soContas ? this.logadas.size : MAX; }
+  maximo() { return this.soContas ? Math.min(this.logadas.size, this.teto()) : this.teto(); }
 
   // Um espectador que so escuta: mede o atraso e o que foi entregue.
   async abrirObservador() {
@@ -113,14 +113,14 @@ export class Motor {
     this.alvo = a; this.msgs = m; this.filtro = f; this.falhas = 0; this.erro = '';
     this.porSegundo = Math.max(.1, Math.abs(a - this.ativos.size) / s);
   }
-  configurar({ tema, filtro, seguir, soContas, verTela }) {
-    this.conversa.tema = tema; this.conversa.verTela = verTela ? () => this.p.imagem() : null;
+  configurar({ tema, memoria, perfil, filtro, seguir, soContas, verTela }) {
+    this.conversa.tema = tema; this.conversa.memoria = memoria || ''; this.perfil = perfil || null; this.conversa.verTela = verTela ? () => this.p.imagem() : null;
     this.filtro = filtro; this.pctSeguir = seguir; this.soContas = soContas;
     if (soContas) this.livres = this.livres.filter((x) => x.conta);
   }
   // Usado pelos pedidos, que recalculam os totais o tempo todo.
-  definir({ alvo, falam, msgs, ia, clima, lista }) {
-    const c = this.conversa; c.usarIA = ia; c.clima = clima; c.lista = lista; if (!ia) c.deIA = [];
+  definir({ alvo, falam, msgs, ia, clima, lista, idioma = '', rodizio = 0 }) {
+    const c = this.conversa; c.idioma = idioma; this.rodizio = rodizio; c.usarIA = ia; c.clima = clima; c.lista = lista; if (!ia) c.deIA = [];
     alvo = Math.min(alvo, this.maximo());
     if (alvo < this.alvo || !alvo) this.travado = false;
     if (this.travado) return;
@@ -143,7 +143,7 @@ export class Motor {
   }
   // Robos novos para um pedido de seguidores. Depois eles tambem podem entrar na live.
   async reservar(n) {
-    this.exigir(); const p = this.p, s = await p.criarRobos(Array.from({ length: n }, novoRobo));
+    this.exigir(); const p = this.p, s = await p.criarRobos(Array.from({ length: n }, () => novoRobo(this.perfil)));
     if (this.p === p) for (const x of s) { this.meus.add(x.nome); if (!this.soContas) this.livres.unshift(x); }
     return [...s];
   }
@@ -172,7 +172,14 @@ export class Motor {
         for (const r of saem) this.sair(r);
       }
       this.credito -= n;
-    } else this.credito = 0;
+    } else {
+      this.credito = 0;
+      // Rodizio: cada robo fica em media `rodizio` minutos e da lugar a outro, como publico de verdade.
+      if (this.rodizio && this.ativos.size > 1 && !this.soContas) {
+        this.troca = Math.min(this.troca + this.ativos.size / (this.rodizio * 60) * dt, 20);
+        for (const r of this.ativos.values()) { if (this.troca < 1) break; if (!r.sessao.conta) { this.troca--; this.sair(r); } }
+      }
+    }
 
     const quem = this.falantes(), agito = agora < this.agitoAte;
     this.conversa.agito = agito; this.conversa.contexto = { canal: this.canal, views: this.viewsSite };
@@ -185,7 +192,7 @@ export class Motor {
     if (this.criando || !n) return;
     this.criando = true; const p = this.p;
     try {
-      const novos = Array.from({ length: n }, novoRobo);
+      const novos = Array.from({ length: n }, () => novoRobo(this.perfil));
       const s = await p.criarRobos(novos);
       if (this.p === p && !this.soContas) { this.livres.unshift(...s); for (const x of s) this.meus.add(x.nome); }
     } catch (e) { if (this.p === p) { this.erro = e.message; this.alvo = this.ativos.size; this.travado = true; } }
@@ -289,12 +296,13 @@ export class Motor {
     for (const r of [...this.ativos.values(), ...this.abrindo.values()]) this.sair(r);
     const o = this.observador; this.observador = null; o?.fechar();
     this.p = null; this.alvo = 0; this.criando = false; this.livres = []; this.pend.clear();
+    this.contas.devolver?.();
   }
   async limpar() { this.exigir(); const p = this.p; this.parar(); return p.apagarRobos(); }
 
   estado() {
     return {
-      contas: this.p ? this.contas.de(this.p.base).map(({ email, nome }) => { const s = this.logadas.get(email); return { email, nome, situacao: s ? (this.ativos.has(s.id) ? 'na live' : 'pronta') : this.errosConta.get(email) || 'entrando' }; }) : [],
+      contas: this.p ? this.contas.de(this.p.base).map(({ email, nome, emprestada }) => { const s = this.logadas.get(email); return { email: emprestada ? '' : email, nome, emprestada, situacao: s ? (this.ativos.has(s.id) ? 'na live' : 'pronta') : this.errosConta.get(email) || 'entrando' }; }) : [],
       ligado: !!this.p, canal: this.canal, alvo: this.alvo, robos: this.ativos.size, abrindo: this.abrindo.size, falando: Math.min(this.falam ?? this.ativos.size, this.ativos.size),
       esperado: this.esperado(), viewsSite: this.viewsSite, enviadas: this.enviadas, recebidas: this.recebidas,
       perdidas: this.perdidas, barradas: this.barradas, passaram: this.passaram, quedas: this.quedas,
