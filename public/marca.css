@@ -1,0 +1,20 @@
+/* Paleta EchoStream v1.2 */
+:root{color-scheme:dark;--void:#09090b;--surface:#121217;--card:#1a1a21;--high:#23232b;--linha:rgba(255,255,255,.14);--linha2:rgba(255,255,255,.08);--tinta:#fafafa;--suave:#a1a1aa;--violeta:#7c3aed;--violeta2:#8b5cf6;--lavanda:#a78bfa;--ciano:#22d3ee;--magenta:#e879f9;--ok:#10b981;--atencao:#f59e0b;--erro:#fb7185;--erro-f:#3b111c;--grao:.1;--halo:rgba(124,58,237,.42)}
+[data-tema=claro]{color-scheme:light;--void:#fff;--surface:#f4f4f5;--card:#fff;--high:#e4e4e7;--linha:rgba(9,9,11,.17);--linha2:rgba(9,9,11,.09);--tinta:#09090b;--suave:#52525b;--lavanda:#6d28d9;--ciano:#0e7490;--magenta:#a21caf;--ok:#047857;--atencao:#92400e;--erro:#be123c;--erro-f:#ffe4e9;--grao:.07;--halo:rgba(124,58,237,.22)}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html{scrollbar-color:var(--violeta) var(--void);-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--void);color:var(--tinta);font:16px/1.5 Inter,system-ui,sans-serif}
+h3{letter-spacing:-.018em!important}h1,h2,h3,.num{font-family:"Inter Tight",Inter,system-ui,sans-serif;font-weight:700;letter-spacing:-.025em;line-height:1.1;margin:0;text-wrap:balance}.num{font-variant-numeric:tabular-nums}p{margin:0}
+a{color:var(--lavanda)}button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--lavanda);outline-offset:2px}
+es-marca{display:inline-flex;align-items:center;gap:10px;font:700 21px "Inter Tight",Inter,sans-serif;letter-spacing:-.03em;color:var(--tinta)}es-marca svg{height:32px;width:auto;display:block}
+es-malha{display:block;color:var(--lavanda)}es-malha svg{display:block;width:100%}
+/* grao por cima das manchas de cor */
+.grao{position:relative;isolation:isolate}.grao::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:var(--grao);background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .6 0 0 0 0 .55 0 0 0 0 .7 0 0 0 1.1 -.2'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E")}
+/* botao em que o quadrado cresce */
+.bq{position:relative;isolation:isolate;overflow:hidden;display:inline-flex;align-items:center;gap:14px;min-height:54px;padding:6px 22px 6px 6px;border-radius:14px;border:1px solid var(--linha);background:var(--card);color:var(--tinta);font-weight:600;text-decoration:none;transition:color .25s}
+.bq i{width:42px;height:42px;border-radius:9px;background:var(--violeta);display:grid;place-items:center;flex:none;position:relative}.bq i::before{content:"";position:absolute;inset:0;border-radius:9px;background:var(--violeta);z-index:-1;transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+.bq svg{width:18px;height:18px;color:#fff}.bq:hover{color:#fff}.bq:hover i::before{transform:scale(18)}.bq.m{min-height:46px;padding:5px 18px 5px 5px;border-radius:12px}.bq.m i{width:34px;height:34px}
+.bq.p{background:var(--violeta);border-color:var(--violeta);color:#fff}.bq.p i,.bq.p i::before{background:#fff}.bq.p svg{color:var(--violeta)}.bq.p:hover{color:#5b21b6}
+.tm{width:46px;height:46px;border-radius:12px;border:1px solid var(--linha);background:none;display:grid;place-items:center}.tm svg{width:20px;height:20px}
+@media(prefers-reduced-motion:reduce){*,::before,::after{transition:none!important;animation:none!important}}
